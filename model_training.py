@@ -96,8 +96,8 @@ def explore_data(df):
     plt.figure(figsize=(15, 10))
     
     # Target distribution
-    plt.subplot(2, 3, 1)
-    df['target'].value_counts().plot(kind='bar')
+    ax = plt.subplot(2, 3, 1)
+    df['target'].value_counts().sort_index().plot(kind='bar', ax=ax)
     plt.title('Heart Disease Distribution')
     plt.xlabel('Heart Disease (0: No, 1: Yes)')
     plt.ylabel('Count')
@@ -116,8 +116,8 @@ def explore_data(df):
     plt.title('Feature Correlation Heatmap')
     
     # Heart disease by gender
-    plt.subplot(2, 3, 4)
-    pd.crosstab(df['sex'], df['target']).plot(kind='bar')
+    ax = plt.subplot(2, 3, 4)
+    pd.crosstab(df['sex'], df['target']).plot(kind='bar', ax=ax)
     plt.title('Heart Disease by Gender')
     plt.xlabel('Gender (0: Female, 1: Male)')
     plt.ylabel('Count')
