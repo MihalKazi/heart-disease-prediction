@@ -1,3 +1,3 @@
-Best Model: K-Nearest Neighbors
-Model Type: KNeighborsClassifier
+Best Model: Random Forest
+Model Type: RandomForestClassifier
 Features: 13 features

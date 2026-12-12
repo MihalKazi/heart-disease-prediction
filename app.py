@@ -1,6 +1,6 @@
 """
-Heart Disease Prediction Streamlit App
-This app provides a web interface for heart disease prediction using the trained model.
+DIU Heart Disease Prediction System
+Daffodil International University — Department of Computer Science & Engineering
 """
 
 import streamlit as st
@@ -8,1196 +8,705 @@ import pandas as pd
 import numpy as np
 import joblib
 import matplotlib.pyplot as plt
+import matplotlib.patches as mpatches
 import seaborn as sns
 from datetime import datetime
 import os
 import io
 
-# ReportLab imports for PDF generation
 from reportlab.lib.pagesizes import letter
-from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
+from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, HRFlowable
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib.units import inch
 from reportlab.lib import colors
-from reportlab.lib.enums import TA_CENTER, TA_LEFT
+from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_RIGHT
 
-# Safety threshold configuration - TOUGHER THRESHOLD FOR MEDICAL SAFETY
-SAFETY_THRESHOLD = 0.3  # Lower = more conservative (more likely to predict high risk)
-# 0.5 = default, 0.3 = conservative, 0.2 = very conservative, 0.1 = extremely conservative
+RISK_THRESHOLD = 0.3  # conservative: flags borderline cases
 
-# Set page config
 st.set_page_config(
-    page_title="Mihal's Heart Disease Prediction App",
-    page_icon="❤️",
+    page_title="DIU Heart Disease Prediction",
+    page_icon="🫀",
     layout="wide",
     initial_sidebar_state="expanded"
 )
 
-# Custom CSS
 st.markdown("""
 <style>
-    .main-header {
-        font-size: 3rem;
-        color: #e74c3c;
-        text-align: center;
-        margin-bottom: 2rem;
-    }
-    .sub-header {
-        font-size: 1.5rem;
-        color: #2c3e50;
-        margin-bottom: 1rem;
-    }
-    .prediction-box {
-        padding: 1rem;
-        border-radius: 10px;
-        margin: 1rem 0;
-    }
-    .high-risk {
-        border: 2px solid #f44336;
-    }
-    .low-risk {
-        border: 2px solid #4caf50;
-    }
-    .feature-importance {
-        background-color: #f8f9fa;
-        padding: 1rem;
-        border-radius: 5px;
-        margin: 1rem 0;
-    }
-    .safety-info {
-        border: 1px solid #ffeaa7;
-        padding: 1rem;
-        border-radius: 50px;
-        margin: 1rem 0;
-    }
+/* ── Global ── */
+html, body, [class*="css"] {
+    font-family: 'Segoe UI', system-ui, sans-serif;
+}
+.block-container {
+    padding-top: 2rem !important;
+    padding-bottom: 3rem !important;
+    max-width: 1100px;
+}
+
+/* ── Sidebar ── */
+section[data-testid="stSidebar"] {
+    background: #f0f4f9;
+    border-right: 1px solid #d0dce9;
+}
+.sidebar-logo {
+    text-align: center;
+    padding: 1.5rem 0 1rem;
+}
+.sidebar-logo .uni  { font-size: 0.75rem; color: #5a7a9a; letter-spacing: 0.8px; text-transform: uppercase; }
+.sidebar-logo .dept { font-size: 0.7rem;  color: #8aaac8; margin-top: 3px; }
+
+/* ── Input labels — bigger ── */
+.stTextInput label,
+.stNumberInput label,
+.stSelectbox label,
+.stSlider label {
+    font-size: 0.95rem !important;
+    font-weight: 500 !important;
+    color: #2c3e50 !important;
+    margin-bottom: 2px !important;
+}
+/* Input boxes */
+.stTextInput input,
+.stNumberInput input {
+    font-size: 1rem !important;
+    padding: 0.5rem 0.75rem !important;
+    border-radius: 6px !important;
+    border: 1px solid #c8d8ea !important;
+}
+.stSelectbox div[data-baseweb="select"] > div {
+    font-size: 1rem !important;
+    border-radius: 6px !important;
+    border: 1px solid #c8d8ea !important;
+    min-height: 44px !important;
+}
+
+/* ── Section dividers ── */
+.section-title {
+    font-size: 0.8rem;
+    font-weight: 700;
+    color: #5a7a9a;
+    text-transform: uppercase;
+    letter-spacing: 0.8px;
+    padding: 0.5rem 0 0.4rem;
+    border-bottom: 2px solid #ddeaf8;
+    margin: 1.5rem 0 1rem;
+}
+
+/* ── Page header ── */
+.page-header {
+    padding: 1rem 0 1rem;
+    border-bottom: 3px solid #1a3a5c;
+    margin-bottom: 2rem;
+}
+.page-header h2 { font-size: 1.6rem; font-weight: 700; color: #1a3a5c; margin: 0; }
+.page-header p  { font-size: 1rem; color: #6b8caa; margin: 0.3rem 0 0; }
+
+/* ── Result cards ── */
+.result-card {
+    border-radius: 10px;
+    padding: 1.75rem 2rem;
+    margin: 1.5rem 0;
+}
+.result-high {
+    background: linear-gradient(135deg, #fff0f0, #fff5f5);
+    border: 1px solid #f5c6c6;
+    border-left: 7px solid #c0392b;
+}
+.result-low {
+    background: linear-gradient(135deg, #f0faf4, #f5fdf8);
+    border: 1px solid #b8e8c8;
+    border-left: 7px solid #27ae60;
+}
+.result-title { font-size: 1.5rem; font-weight: 700; margin: 0 0 0.4rem; }
+.result-high .result-title { color: #922b21; }
+.result-low  .result-title { color: #1e8449; }
+.result-sub  { font-size: 1rem; color: #555; margin: 0; line-height: 1.6; }
+
+/* ── Metric tiles ── */
+[data-testid="metric-container"] {
+    background: #f8fafc;
+    border: 1px solid #dde8f4;
+    border-radius: 10px;
+    padding: 1rem 1.25rem;
+}
+[data-testid="metric-container"] [data-testid="stMetricLabel"] {
+    font-size: 0.85rem !important;
+    color: #6b8caa !important;
+}
+[data-testid="metric-container"] [data-testid="stMetricValue"] {
+    font-size: 1.8rem !important;
+    color: #1a3a5c !important;
+    font-weight: 700 !important;
+}
+
+/* ── Disclaimer ── */
+.disclaimer {
+    background: #fffbea;
+    border: 1px solid #f0d060;
+    border-left: 4px solid #d4a017;
+    border-radius: 6px;
+    padding: 0.75rem 1.1rem;
+    font-size: 0.9rem;
+    color: #7a6000;
+    margin: 0 0 1.5rem;
+}
+
+/* ── Submit button ── */
+.stFormSubmitButton button {
+    background: #1a3a5c !important;
+    color: white !important;
+    font-size: 1.05rem !important;
+    font-weight: 600 !important;
+    padding: 0.65rem 2rem !important;
+    border-radius: 8px !important;
+    border: none !important;
+    margin-top: 1rem !important;
+}
+.stFormSubmitButton button:hover {
+    background: #2a5490 !important;
+}
+
+/* ── Patient info caption ── */
+.pt-info-bar {
+    background: #eaf1fb;
+    border: 1px solid #c5d8f6;
+    border-radius: 6px;
+    padding: 0.6rem 1rem;
+    font-size: 0.95rem;
+    color: #2c4a6e;
+    margin-bottom: 1rem;
+}
 </style>
 """, unsafe_allow_html=True)
 
+
+# ── Helpers ──────────────────────────────────────────────────────────────────
+
 @st.cache_resource
-def load_model_and_scaler():
-    """Load the trained model and scaler"""
+def load_model():
     try:
-        model = joblib.load('models/model.pkl')
+        model  = joblib.load('models/model.pkl')
         scaler = joblib.load('models/scaler.pkl')
         return model, scaler
     except FileNotFoundError:
-        st.error("Model files not found. Please run model_training.py first!")
         return None, None
 
-def create_directories():
-    """Create necessary directories"""
-    if not os.path.exists('logs'):
-        os.makedirs('logs')
+def predict(model, scaler, data_dict):
+    """Returns (prediction: int, risk_score: float)"""
+    df = pd.DataFrame([data_dict])
+    scaled = scaler.transform(df)
+    prob = model.predict_proba(scaled)[0]
+    return int(prob[1] > RISK_THRESHOLD), round(float(prob[1]), 4)
 
-def clean_uploaded_csv(df):
-    """
-    Clean uploaded CSV to match model expectations
-    Automatically handles target columns and missing features
-    """
-    # Expected feature columns (based on the training data)
-    expected_features = [
-        'age', 'sex', 'cp', 'trestbps', 'chol', 'fbs', 
-        'restecg', 'thalach', 'exang', 'oldpeak', 'slope', 'ca', 'thal'
+def risk_label(score):
+    if score >= 0.7:  return "Very High", "#c0392b"
+    if score >= 0.5:  return "High",      "#e67e22"
+    if score >= 0.3:  return "Moderate",  "#f1c40f"
+    return                   "Low",       "#27ae60"
+
+def clean_batch_csv(df):
+    expected = ['age','sex','cp','trestbps','chol','fbs','restecg','thalach','exang','oldpeak','slope','ca','thal']
+    drop_targets = ['target','condition','heart_disease','label','class','output','result']
+    df = df.drop(columns=[c for c in drop_targets if c in df.columns], errors='ignore')
+    missing = [c for c in expected if c not in df.columns]
+    if missing:
+        st.error(f"Missing columns: {', '.join(missing)}")
+        return None
+    extra = [c for c in df.columns if c not in expected]
+    if extra:
+        df = df.drop(columns=extra)
+    return df[expected]
+
+def generate_pdf(patient_data, prediction, risk_score, pt_info=None):
+    buf = io.BytesIO()
+    doc = SimpleDocTemplate(buf, pagesize=letter,
+                            rightMargin=60, leftMargin=60, topMargin=60, bottomMargin=40)
+    styles = getSampleStyleSheet()
+
+    def style(name, **kw):
+        return ParagraphStyle(name, parent=styles['Normal'], **kw)
+
+    S = {
+        'uni':    style('uni',    fontSize=9,  textColor=colors.HexColor('#5a7a9a'), alignment=TA_CENTER),
+        'title':  style('title',  fontSize=18, fontName='Helvetica-Bold',
+                        textColor=colors.HexColor('#1a3a5c'), alignment=TA_CENTER, spaceAfter=4),
+        'sub':    style('sub',    fontSize=10, textColor=colors.HexColor('#6b8caa'), alignment=TA_CENTER, spaceAfter=20),
+        'h2':     style('h2',     fontSize=12, fontName='Helvetica-Bold',
+                        textColor=colors.HexColor('#1a3a5c'), spaceBefore=16, spaceAfter=6),
+        'body':   style('body',   fontSize=10, leading=15, spaceAfter=4),
+        'disc':   style('disc',   fontSize=8,  textColor=colors.grey, alignment=TA_CENTER, spaceBefore=20),
+        'result_high': style('rh', fontSize=15, fontName='Helvetica-Bold',
+                             textColor=colors.HexColor('#922b21'), alignment=TA_CENTER, spaceAfter=4),
+        'result_low':  style('rl', fontSize=15, fontName='Helvetica-Bold',
+                             textColor=colors.HexColor('#1e8449'), alignment=TA_CENTER, spaceAfter=4),
+    }
+
+    label, _ = risk_label(risk_score)
+    result_text = "⚠ HIGH RISK — Heart Disease Likely" if prediction == 1 else "✓ LOW RISK — Heart Disease Unlikely"
+    result_style = S['result_high'] if prediction == 1 else S['result_low']
+
+    feature_names = {
+        'age':'Age (years)', 'sex':'Sex', 'cp':'Chest Pain Type',
+        'trestbps':'Resting Blood Pressure (mmHg)', 'chol':'Serum Cholesterol (mg/dL)',
+        'fbs':'Fasting Blood Sugar > 120 mg/dL', 'restecg':'Resting ECG',
+        'thalach':'Max Heart Rate Achieved', 'exang':'Exercise-Induced Angina',
+        'oldpeak':'ST Depression (Exercise)', 'slope':'ST Slope',
+        'ca':'Major Vessels (Fluoroscopy)', 'thal':'Thalassemia'
+    }
+    def fmt(k, v):
+        maps = {
+            'sex':     {0:'Female', 1:'Male'},
+            'cp':      {0:'Typical Angina', 1:'Atypical Angina', 2:'Non-anginal Pain', 3:'Asymptomatic'},
+            'fbs':     {0:'No', 1:'Yes'},
+            'restecg': {0:'Normal', 1:'ST-T Abnormality', 2:'LV Hypertrophy'},
+            'exang':   {0:'No', 1:'Yes'},
+            'slope':   {0:'Upsloping', 1:'Flat', 2:'Downsloping'},
+            'thal':    {0:'Normal', 1:'Fixed Defect', 2:'Reversible Defect', 3:'Unknown'},
+        }
+        return maps[k].get(int(v), str(v)) if k in maps else str(v)
+
+    story = [
+        Paragraph("Daffodil International University", S['uni']),
+        Paragraph("Department of Computer Science &amp; Engineering", S['uni']),
+        Spacer(1, 8),
+        HRFlowable(width="100%", thickness=1, color=colors.HexColor('#1a3a5c')),
+        Spacer(1, 10),
+        Paragraph("Heart Disease Risk Assessment Report", S['title']),
+        Paragraph(f"Generated: {datetime.now().strftime('%d %B %Y, %I:%M %p')}", S['sub']),
+        HRFlowable(width="100%", thickness=0.5, color=colors.HexColor('#d0dce9')),
+        Spacer(1, 16),
+        Paragraph(result_text, result_style),
+        Paragraph(f"Risk Score: {risk_score:.0%}  |  Risk Level: {label}", S['sub']),
+        Spacer(1, 16),
+        HRFlowable(width="100%", thickness=0.5, color=colors.HexColor('#d0dce9')),
     ]
-    
-    # Remove target/condition columns if they exist
-    target_columns = ['target', 'condition', 'heart_disease', 'label', 'class', 'output', 'result']
-    removed_targets = []
-    
-    for col in target_columns:
-        if col in df.columns:
-            df = df.drop(col, axis=1)
-            removed_targets.append(col)
-    
-    if removed_targets:
-        st.success(f"✅ Automatically removed target column(s): {', '.join(removed_targets)}")
-        st.info("ℹ️ These columns were removed because they represent what we're trying to predict!")
-    
-    # Check if all expected features are present
-    missing_features = [col for col in expected_features if col not in df.columns]
-    if missing_features:
-        st.error(f"❌ Missing required columns: {', '.join(missing_features)}")
-        st.info("Please ensure your CSV contains these columns:")
-        
-        # Show expected columns in a nice format
-        col1, col2 = st.columns(2)
-        with col1:
-            st.write("**Required columns:**")
-            for i, col in enumerate(expected_features[:7]):
-                st.write(f"• {col}")
-        with col2:
-            st.write("**Continued:**")
-            for col in expected_features[7:]:
-                st.write(f"• {col}")
-        
-        return None
-    
-    # Remove any extra columns that aren't needed
-    extra_columns = [col for col in df.columns if col not in expected_features]
-    if extra_columns:
-        st.info(f"ℹ️ Removed extra columns: {', '.join(extra_columns)}")
-        st.write("These columns were not needed for prediction.")
-    
-    # Keep only the expected features in the correct order
-    df_cleaned = df[expected_features].copy()
-    
-    # Validate data types and ranges
-    validation_issues = validate_csv_data(df_cleaned)
-    
-    return df_cleaned
 
-def validate_csv_data(df):
-    """
-    Validate the CSV data for common issues
-    """
-    issues = []
-    
-    # Check for missing values
-    missing_values = df.isnull().sum()
-    if missing_values.sum() > 0:
-        st.warning("⚠️ Found missing values in the following columns:")
-        for col, count in missing_values[missing_values > 0].items():
-            st.write(f"• {col}: {count} missing values")
-        st.info("Missing values will be handled automatically during prediction.")
-        issues.append("missing_values")
-    
-    # Check data types for numeric columns
-    numeric_columns = ['age', 'trestbps', 'chol', 'thalach', 'oldpeak']
-    for col in numeric_columns:
-        if col in df.columns:
-            if not pd.api.types.is_numeric_dtype(df[col]):
-                st.warning(f"⚠️ Column '{col}' should be numeric but contains non-numeric values")
-                issues.append(f"non_numeric_{col}")
-    
-    # Check value ranges (basic validation)
-    if 'age' in df.columns:
-        age_issues = df[(df['age'] < 0) | (df['age'] > 120)]
-        if len(age_issues) > 0:
-            st.warning(f"⚠️ Found {len(age_issues)} rows with unusual age values (outside 0-120 range)")
-            issues.append("age_range")
-    
-    if 'trestbps' in df.columns:
-        bp_issues = df[(df['trestbps'] < 50) | (df['trestbps'] > 300)]
-        if len(bp_issues) > 0:
-            st.warning(f"⚠️ Found {len(bp_issues)} rows with unusual blood pressure values")
-            issues.append("bp_range")
-    
-    if 'chol' in df.columns:
-        chol_issues = df[(df['chol'] < 50) | (df['chol'] > 800)]
-        if len(chol_issues) > 0:
-            st.warning(f"⚠️ Found {len(chol_issues)} rows with unusual cholesterol values")
-            issues.append("chol_range")
-    
-    # Check categorical columns
-    categorical_ranges = {
-        'sex': [0, 1],
-        'cp': [0, 1, 2, 3],
-        'fbs': [0, 1],
-        'restecg': [0, 1, 2],
-        'exang': [0, 1],
-        'slope': [0, 1, 2],
-        'ca': [0, 1, 2, 3, 4],
-        'thal': [0, 1, 2, 3]
-    }
-    
-    for col, valid_values in categorical_ranges.items():
-        if col in df.columns:
-            invalid_values = df[~df[col].isin(valid_values)]
-            if len(invalid_values) > 0:
-                st.warning(f"⚠️ Column '{col}' contains invalid values. Expected: {valid_values}")
-                issues.append(f"invalid_{col}")
-    
-    if not issues:
-        st.success("✅ Data validation passed! Your CSV looks good.")
-    
-    return issues
-
-def save_prediction_log(user_data, prediction, probability):
-    """Save prediction to CSV log"""
-    log_file = 'logs/prediction_log.csv'
-    
-    # Prepare log data
-    log_data = user_data.copy()
-    log_data['prediction'] = prediction
-    log_data['probability'] = probability
-    log_data['risk_score'] = probability if prediction == 1 else (1 - probability)
-    log_data['threshold_used'] = SAFETY_THRESHOLD
-    log_data['timestamp'] = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
-    
-    # Convert to DataFrame
-    log_df = pd.DataFrame([log_data])
-    
-    # Append to existing file or create new one
-    if os.path.exists(log_file):
-        existing_df = pd.read_csv(log_file)
-        updated_df = pd.concat([existing_df, log_df], ignore_index=True)
-        updated_df.to_csv(log_file, index=False)
-    else:
-        log_df.to_csv(log_file, index=False)
-
-def generate_pdf_report(user_data, prediction, probability, feature_importance=None):
-    """Generate PDF report of the prediction"""
-    try:
-        buffer = io.BytesIO()
-        doc = SimpleDocTemplate(
-            buffer, 
-            pagesize=letter,
-            rightMargin=72,
-            leftMargin=72,
-            topMargin=72,
-            bottomMargin=18
-        )
-        styles = getSampleStyleSheet()
-        story = []
-        
-        # Custom styles
-        center_name_style = ParagraphStyle(
-            'CenterName',
-            parent=styles['Heading1'],
-            fontSize=26,
-            spaceAfter=10,
-            alignment=TA_CENTER,
-            textColor=colors.navy,
-            fontName='Helvetica-Bold'
-        )
-        
-        title_style = ParagraphStyle(
-            'CustomTitle',
-            parent=styles['Heading1'],
-            fontSize=20,
-            spaceAfter=30,
-            alignment=TA_CENTER,
-            textColor=colors.darkblue
-        )
-        
-        result_style = ParagraphStyle(
-            'ResultStyle',
-            parent=styles['Heading2'],
-            fontSize=18,
-            spaceAfter=20,
-            alignment=TA_CENTER
-        )
-        
-        normal_bold = ParagraphStyle(
-            'NormalBold',
-            parent=styles['Normal'],
-            fontSize=12,
-            spaceAfter=12,
-            fontName='Helvetica-Bold'
-        )
-        
-        # Center Name and Title
-        story.append(Paragraph("Mihal's Heart Care Center", center_name_style))
-        story.append(Paragraph("❤️ Heart Disease Prediction Report", title_style))
-        story.append(Spacer(1, 20))
-        
-        # Report metadata
-        current_time = datetime.now().strftime("%B %d, %Y at %I:%M %p")
-        story.append(Paragraph(f"<b>Report Generated:</b> {current_time}", styles['Normal']))
-        story.append(Paragraph(f"<b>Model Used:</b> Machine Learning Classifier (Conservative Mode)", styles['Normal']))
-        story.append(Paragraph(f"<b>Safety Threshold:</b> {SAFETY_THRESHOLD:.1%} (Enhanced Safety)", styles['Normal']))
-        story.append(Spacer(1, 30))
-        
-        # Prediction Result
-        result_text = "HIGH RISK" if prediction == 1 else "LOW RISK"
-        result_color = colors.red if prediction == 1 else colors.green
-        
-        # Update result style with color
-        result_style_colored = ParagraphStyle(
-            'ResultStyleColored',
-            parent=result_style,
-            textColor=result_color
-        )
-        
-        story.append(Paragraph(f"<b>Prediction Result: {result_text}</b>", result_style_colored))
-        story.append(Paragraph(f"<b>Confidence Level: {probability:.1%}</b>", result_style_colored))
-        story.append(Spacer(1, 30))
-        
-        # Safety Information
-        safety_info = f"""
-        <b>Conservative Analysis:</b> This prediction uses a safety threshold of {SAFETY_THRESHOLD:.1%} 
-        instead of the standard 50%, making it more likely to identify potential heart disease risk. 
-        This approach prioritizes patient safety by reducing the chance of missing a serious condition.
-        """
-        story.append(Paragraph(safety_info, styles['Normal']))
-        story.append(Spacer(1, 30))
-        
-        # Patient Information Section
-        story.append(Paragraph("Patient Information", styles['Heading2']))
-        story.append(Spacer(1, 12))
-        
-        # Feature descriptions for better readability
-        feature_names = {
-            'age': 'Age (years)',
-            'sex': 'Gender',
-            'cp': 'Chest Pain Type',
-            'trestbps': 'Resting Blood Pressure (mm Hg)',
-            'chol': 'Serum Cholesterol (mg/dl)',
-            'fbs': 'Fasting Blood Sugar > 120 mg/dl',
-            'restecg': 'Resting ECG Results',
-            'thalach': 'Maximum Heart Rate Achieved',
-            'exang': 'Exercise Induced Angina',
-            'oldpeak': 'ST Depression Induced by Exercise',
-            'slope': 'Slope of Peak Exercise ST Segment',
-            'ca': 'Number of Major Vessels (0-4)',
-            'thal': 'Thalassemia'
-        }
-        
-        # Value interpretations
-        def format_value(key, value):
-            if key == 'sex':
-                return "Female" if value == 0 else "Male"
-            elif key == 'cp':
-                cp_types = ["Typical Angina", "Atypical Angina", "Non-anginal Pain", "Asymptomatic"]
-                return f"{value} ({cp_types[int(value)] if 0 <= int(value) <= 3 else 'Unknown'})"
-            elif key == 'fbs':
-                return "No" if value == 0 else "Yes"
-            elif key == 'restecg':
-                ecg_types = ["Normal", "ST-T Wave Abnormality", "LV Hypertrophy"]
-                return f"{value} ({ecg_types[int(value)] if 0 <= int(value) <= 2 else 'Unknown'})"
-            elif key == 'exang':
-                return "No" if value == 0 else "Yes"
-            elif key == 'slope':
-                slope_types = ["Upsloping", "Flat", "Downsloping"]
-                return f"{value} ({slope_types[int(value)] if 0 <= int(value) <= 2 else 'Unknown'})"
-            elif key == 'thal':
-                thal_types = ["Normal", "Fixed Defect", "Reversible Defect", "Unknown"]
-                return f"{value} ({thal_types[int(value)] if 0 <= int(value) <= 3 else 'Unknown'})"
-            else:
-                return str(value)
-        
-        # Create patient information table
-        table_data = [['Feature', 'Value']]
-        for key, value in user_data.items():
-            if key in feature_names:
-                formatted_value = format_value(key, value)
-                table_data.append([feature_names[key], formatted_value])
-        
-        # Create and style the table
-        table = Table(table_data, colWidths=[3*inch, 2.5*inch])
-        table.setStyle(TableStyle([
-            # Header styling
-            ('BACKGROUND', (0, 0), (-1, 0), colors.grey),
-            ('TEXTCOLOR', (0, 0), (-1, 0), colors.whitesmoke),
-            ('ALIGN', (0, 0), (-1, -1), 'LEFT'),
-            ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
-            ('FONTSIZE', (0, 0), (-1, 0), 12),
-            ('BOTTOMPADDING', (0, 0), (-1, 0), 12),
-            
-            # Data styling
-            ('BACKGROUND', (0, 1), (-1, -1), colors.beige),
-            ('TEXTCOLOR', (0, 1), (-1, -1), colors.black),
-            ('FONTNAME', (0, 1), (-1, -1), 'Helvetica'),
-            ('FONTSIZE', (0, 1), (-1, -1), 10),
-            ('GRID', (0, 0), (-1, -1), 1, colors.black),
-            ('VALIGN', (0, 0), (-1, -1), 'TOP'),
-            ('LEFTPADDING', (0, 0), (-1, -1), 6),
-            ('RIGHTPADDING', (0, 0), (-1, -1), 6),
+    # Patient identity block
+    if pt_info:
+        story.append(Paragraph("Patient Details", S['h2']))
+        id_data = [
+            ['Patient Name', pt_info.get('name', '—')],
+            ['Patient ID',   pt_info.get('id',   '—')],
+            ['Contact',      pt_info.get('phone','—')],
+            ['Report Date',  datetime.now().strftime('%d %B %Y')],
+        ]
+        id_tbl = Table(id_data, colWidths=[2*inch, 4*inch])
+        id_tbl.setStyle(TableStyle([
+            ('FONTNAME',     (0,0), (0,-1), 'Helvetica-Bold'),
+            ('FONTSIZE',     (0,0), (-1,-1), 9),
+            ('TEXTCOLOR',    (0,0), (0,-1),  colors.HexColor('#1a3a5c')),
+            ('ROWBACKGROUNDS',(0,0),(-1,-1), [colors.white, colors.HexColor('#f4f8ff')]),
+            ('GRID',         (0,0), (-1,-1), 0.5, colors.HexColor('#d0dce9')),
+            ('LEFTPADDING',  (0,0), (-1,-1), 8),
+            ('TOPPADDING',   (0,0), (-1,-1), 5),
+            ('BOTTOMPADDING',(0,0), (-1,-1), 5),
         ]))
-        
-        story.append(table)
-        story.append(Spacer(1, 30))
-        
-        # Risk Assessment Section
-        story.append(Paragraph("Risk Assessment", styles['Heading2']))
-        story.append(Spacer(1, 12))
-        
-        if prediction == 1:
-            risk_explanation = f"""
-            Based on the provided health parameters, our conservative machine learning model indicates a 
-            <b>HIGH RISK</b> for heart disease. Using a safety threshold of {SAFETY_THRESHOLD:.1%}, this means 
-            that the combination of factors in your health profile shows patterns that warrant immediate 
-            medical attention and further evaluation.
-            """
-        else:
-            risk_explanation = f"""
-            Based on the provided health parameters, our conservative machine learning model indicates a 
-            <b>LOW RISK</b> for heart disease. Even with our enhanced safety threshold of {SAFETY_THRESHOLD:.1%}, 
-            your health profile shows patterns similar to patients without heart disease. However, 
-            continue regular health maintenance and monitoring.
-            """
-        
-        story.append(Paragraph(risk_explanation, styles['Normal']))
-        story.append(Spacer(1, 20))
-        
-        # Recommendations Section
-        story.append(Paragraph("Health Recommendations", styles['Heading2']))
-        story.append(Spacer(1, 12))
-        
-        if prediction == 1:
-            recommendations = [
-                "🏥 <b>URGENT:</b> Schedule an appointment with a cardiologist or healthcare provider immediately",
-                "💊 <b>Medical Care:</b> Follow all prescribed medications and treatment plans strictly",
-                "🍎 <b>Diet:</b> Adopt a heart-healthy diet low in saturated fats, trans fats, and sodium",
-                "🏃 <b>Exercise:</b> Engage in regular, moderate exercise as approved by your doctor",
-                "📊 <b>Monitoring:</b> Monitor blood pressure, cholesterol, and blood sugar levels regularly",
-                "🚭 <b>Lifestyle:</b> Avoid smoking and limit alcohol consumption immediately",
-                "😌 <b>Stress:</b> Practice stress management techniques like meditation or yoga",
-                "💤 <b>Sleep:</b> Maintain regular sleep patterns (7-9 hours per night)",
-                "🔄 <b>Follow-up:</b> Schedule regular check-ups and follow-up tests as recommended"
-            ]
-        else:
-            recommendations = [
-                "✅ <b>Maintain:</b> Continue your current healthy lifestyle practices",
-                "🏥 <b>Check-ups:</b> Schedule regular preventive check-ups with your healthcare provider",
-                "🥗 <b>Diet:</b> Maintain a balanced diet rich in fruits, vegetables, and whole grains",
-                "🏃 <b>Exercise:</b> Stay physically active with at least 150 minutes of moderate exercise weekly",
-                "📊 <b>Monitoring:</b> Monitor your health metrics periodically",
-                "🚭 <b>Prevention:</b> Continue avoiding risk factors like smoking and excessive alcohol",
-                "💤 <b>Sleep:</b> Maintain good sleep hygiene and regular sleep schedule",
-                "😌 <b>Stress:</b> Continue managing stress through healthy activities",
-                "⚠️ <b>Vigilance:</b> Remain alert to any changes in your health status"
-            ]
-        
-        for rec in recommendations:
-            story.append(Paragraph(f"• {rec}", styles['Normal']))
-            story.append(Spacer(1, 6))
-        
-        story.append(Spacer(1, 30))
-        
-        # Important Notes Section
-        story.append(Paragraph("Important Notes", styles['Heading2']))
-        story.append(Spacer(1, 12))
-        
-        important_notes = [
-            f"<b>Conservative Analysis:</b> This uses a {SAFETY_THRESHOLD:.1%} threshold for enhanced patient safety.",
-            "<b>Model Accuracy:</b> Based on machine learning analysis of health data patterns.",
-            "<b>Not a Diagnosis:</b> This tool does not provide medical diagnoses or replace professional medical advice.",
-            "<b>Individual Variation:</b> Health outcomes can vary significantly between individuals.",
-            "<b>Regular Updates:</b> Health status can change; regular medical check-ups are essential."
-        ]
-        
-        for note in important_notes:
-            story.append(Paragraph(f"• {note}", styles['Normal']))
-            story.append(Spacer(1, 6))
-        
-        story.append(Spacer(1, 40))
-        
-        # Medical Disclaimer
-        disclaimer_style = ParagraphStyle(
-            'Disclaimer',
-            parent=styles['Normal'],
-            fontSize=10,
-            textColor=colors.grey,
-            alignment=TA_CENTER,
-            spaceAfter=12
-        )
-        
-        disclaimer_text = """
-        <b>MEDICAL DISCLAIMER:</b> This prediction report is for informational and educational purposes only. 
-        It is not intended to be a substitute for professional medical advice, diagnosis, or treatment. 
-        Always seek the advice of your physician or other qualified health provider with any questions 
-        you may have regarding a medical condition. Never disregard professional medical advice or 
-        delay in seeking it because of something you have read in this report.
-        """
-        
-        story.append(Paragraph(disclaimer_text, disclaimer_style))
-        
-        # Developer Credit and Footer
-        developer_style = ParagraphStyle(
-            'Developer',
-            parent=styles['Normal'],
-            fontSize=10,
-            textColor=colors.darkblue,
-            alignment=TA_CENTER,
-            spaceAfter=6
-        )
-        
-        footer_style = ParagraphStyle(
-            'Footer',
-            parent=styles['Normal'],
-            fontSize=8,
-            textColor=colors.grey,
-            alignment=TA_CENTER
-        )
-        
-        story.append(Spacer(1, 20))
-        story.append(Paragraph("Developed by: Kazi Rohanuzzaman Mehal", developer_style))
-        story.append(Spacer(1, 10))
-        story.append(Paragraph("Generated by Heart Disease Prediction System - Conservative Mode", footer_style))
-        
-        # Build the PDF
-        doc.build(story)
-        buffer.seek(0)
-        return buffer
-        
-    except Exception as e:
-        st.error(f"Error generating PDF report: {str(e)}")
-        return None
+        story.append(id_tbl)
+        story.append(Spacer(1, 8))
 
-def main():
-    """Main Streamlit app"""
-    
-    # Create directories
-    create_directories()
-    
-    # Header
-    st.markdown('<h1 class="main-header">❤️ Mihal`s Heart Disease Prediction App</h1>', unsafe_allow_html=True)
-    
-    # Safety threshold information
-    st.markdown(f"""
-    <div class="safety-info">
-        <h4>🛡️ Enhanced Safety Mode Active</h4>
-        <p><strong>Threshold:</strong> {SAFETY_THRESHOLD:.1%} (More conservative than standard 50%)</p>
-        <p><strong>Impact:</strong> Higher sensitivity - more likely to identify potential heart disease risk</p>
-        <p><strong>Purpose:</strong> Prioritizes patient safety by reducing false negatives</p>
-    </div>
-    """, unsafe_allow_html=True)
-    
-    st.markdown("---")
-    
-    # Load model
-    model, scaler = load_model_and_scaler()
-    
-    if model is None or scaler is None:
-        st.error("Please run `python model_training.py` first to train the model!")
-        return
-    
-    # Sidebar for navigation
-    st.sidebar.title("Navigation")
-    page = st.sidebar.selectbox("Choose a page", 
-                               ["Single Prediction", "Batch Prediction", "Data Visualization", "Prediction History"])
-    
-    # Safety information in sidebar
-    st.sidebar.markdown("---")
-    st.sidebar.subheader("🛡️ Safety Settings")
-    st.sidebar.info(f"**Threshold:** {SAFETY_THRESHOLD:.1%}")
-    st.sidebar.write("🔒 **Conservative Mode:** Lower threshold means more patients will be flagged as high-risk for safety.")
-    st.sidebar.write("📊 **Impact:** More false positives, fewer false negatives")
-    
-    if page == "Single Prediction":
-        single_prediction_page(model, scaler)
-    elif page == "Batch Prediction":
-        batch_prediction_page(model, scaler)
-    elif page == "Data Visualization":
-        data_visualization_page()
-    elif page == "Prediction History":
-        prediction_history_page()
+    story += [
+        HRFlowable(width="100%", thickness=0.5, color=colors.HexColor('#d0dce9')),
+        Paragraph("Clinical Parameters", S['h2']),
+    ]
 
-def single_prediction_page(model, scaler):
-    """Single prediction page with session state to prevent refresh issues"""
-    st.markdown('<h2 class="sub-header">Single Patient Prediction</h2>', unsafe_allow_html=True)
-    
-    # Initialize session state for prediction results
-    if 'prediction_made' not in st.session_state:
-        st.session_state.prediction_made = False
-    if 'last_prediction_data' not in st.session_state:
-        st.session_state.last_prediction_data = None
-    
-    col1, col2 = st.columns(2)
-    
-    with col1:
-        st.subheader("Personal Information")
-        age = st.slider("Age", 20, 100, 50, key="age_slider")
-        sex = st.selectbox("Sex", [0, 1], format_func=lambda x: "Female" if x == 0 else "Male", key="sex_select")
-        
-        st.subheader("Chest Pain & Heart Rate")
-        cp = st.selectbox("Chest Pain Type", [0, 1, 2, 3], 
-                         format_func=lambda x: ["Typical Angina", "Atypical Angina", "Non-anginal Pain", "Asymptomatic"][x],
-                         key="cp_select")
-        thalach = st.slider("Maximum Heart Rate Achieved", 60, 220, 150, key="thalach_slider")
-        exang = st.selectbox("Exercise Induced Angina", [0, 1], 
-                           format_func=lambda x: "No" if x == 0 else "Yes", key="exang_select")
-        
-        st.subheader("Blood Pressure & Blood Sugar")
-        trestbps = st.slider("Resting Blood Pressure (mm Hg)", 80, 200, 120, key="trestbps_slider")
-        fbs = st.selectbox("Fasting Blood Sugar > 120 mg/dl", [0, 1], 
-                          format_func=lambda x: "No" if x == 0 else "Yes", key="fbs_select")
-    
-    with col2:
-        st.subheader("Cholesterol & ECG")
-        chol = st.slider("Cholesterol (mg/dl)", 100, 600, 240, key="chol_slider")
-        restecg = st.selectbox("Resting ECG Results", [0, 1, 2], 
-                              format_func=lambda x: ["Normal", "ST-T Wave Abnormality", "LV Hypertrophy"][x],
-                              key="restecg_select")
-        
-        st.subheader("Exercise Test Results")
-        oldpeak = st.slider("ST Depression Induced by Exercise", 0.0, 6.0, 1.0, 0.1, key="oldpeak_slider")
-        slope = st.selectbox("Slope of Peak Exercise ST Segment", [0, 1, 2], 
-                           format_func=lambda x: ["Upsloping", "Flat", "Downsloping"][x],
-                           key="slope_select")
-        
-        st.subheader("Advanced Measurements")
-        ca = st.selectbox("Number of Major Vessels Colored by Fluoroscopy", [0, 1, 2, 3, 4], key="ca_select")
-        thal = st.selectbox("Thalassemia", [0, 1, 2, 3], 
-                          format_func=lambda x: ["Normal", "Fixed Defect", "Reversible Defect", "Unknown"][x],
-                          key="thal_select")
-    
-    # Current input data
-    current_user_data = {
-        'age': age, 'sex': sex, 'cp': cp, 'trestbps': trestbps,
-        'chol': chol, 'fbs': fbs, 'restecg': restecg, 'thalach': thalach,
-        'exang': exang, 'oldpeak': oldpeak, 'slope': slope, 'ca': ca, 'thal': thal
-    }
-    
-    # Check if input has changed (reset prediction state if so)
-    if (st.session_state.last_prediction_data is not None and 
-        current_user_data != st.session_state.last_prediction_data.get('user_data', {})):
-        st.session_state.prediction_made = False
-        st.session_state.last_prediction_data = None
-    
-    # Prediction button
-    if st.button("🔍 Predict Heart Disease Risk", type="primary", key="predict_button"):
-        # Create DataFrame and scale
-        input_df = pd.DataFrame([current_user_data])
-        input_scaled = scaler.transform(input_df)
-        
-        # MODIFIED: Make prediction with custom threshold
-        probability = model.predict_proba(input_scaled)[0]
-        confidence = max(probability)
-        
-        # Apply custom safety threshold (tougher)
-        prediction = 1 if probability[1] > SAFETY_THRESHOLD else 0
-        
-        # Store prediction results in session state
-        st.session_state.prediction_made = True
-        st.session_state.last_prediction_data = {
-            'user_data': current_user_data.copy(),
-            'prediction': prediction,
-            'probability': probability,
-            'confidence': confidence
-        }
-        
-        # Save to log
-        save_prediction_log(current_user_data, prediction, confidence)
-    
-    # Display results if prediction has been made
-    if st.session_state.prediction_made and st.session_state.last_prediction_data:
-        prediction_data = st.session_state.last_prediction_data
-        prediction = prediction_data['prediction']
-        probability = prediction_data['probability']
-        confidence = prediction_data['confidence']
-        user_data = prediction_data['user_data']
-        
-        # Display results
-        if prediction == 1:
-            st.markdown(f"""
-            <div class="prediction-box high-risk">
-                <h3>⚠️ HIGH RISK of Heart Disease</h3>
-                <p><strong>Risk Score:</strong> {probability[1]:.2%}</p>
-                <p><strong>Confidence:</strong> {confidence:.2%}</p>
-                <p><strong>Safety Threshold:</strong> {SAFETY_THRESHOLD:.1%} (Conservative)</p>
-                <p><strong>⚕️ Please consult with a healthcare professional immediately.</strong></p>
-            </div>
-            """, unsafe_allow_html=True)
-        else:
-            st.markdown(f"""
-            <div class="prediction-box low-risk">
-                <h3>✅ LOW RISK of Heart Disease</h3>
-                <p><strong>Risk Score:</strong> {probability[1]:.2%}</p>
-                <p><strong>Confidence:</strong> {confidence:.2%}</p>
-                <p><strong>Safety Threshold:</strong> {SAFETY_THRESHOLD:.1%} (Conservative)</p>
-                <p><strong>Continue maintaining a healthy lifestyle!</strong></p>
-            </div>
-            """, unsafe_allow_html=True)
-        
-        # Additional risk interpretation
-        if probability[1] > 0.7:
-            risk_level = "Very High"
-            risk_color = "🔴"
-        elif probability[1] > 0.5:
-            risk_level = "High"
-            risk_color = "🟠"
-        elif probability[1] > 0.3:
-            risk_level = "Moderate"
-            risk_color = "🟡"
-        else:
-            risk_level = "Low"
-            risk_color = "🟢"
-        
-        st.info(f"{risk_color} **Risk Level:** {risk_level} | **Raw Score:** {probability[1]:.3f}")
-        
-        # Action buttons section
-        st.markdown("---")
-        st.subheader("📋 Generate Report")
-        
-        col1, col2, col3 = st.columns(3)
-        
-        with col1:
-            # Generate PDF Report button (now won't refresh)
-            if st.button("📄 Generate PDF Report", key="generate_pdf_button"):
-                with st.spinner("Generating PDF report..."):
-                    pdf_buffer = generate_pdf_report(user_data, prediction, confidence)
-                    
-                    if pdf_buffer is not None:
-                        # Store PDF in session state for download
-                        st.session_state.pdf_data = pdf_buffer.getvalue()
-                        st.session_state.pdf_ready = True
-                        st.success("✅ PDF report generated successfully!")
-                    else:
-                        st.error("❌ Failed to generate PDF report. Please try again.")
-        
-        with col2:
-            # Download PDF button (appears after generation)
-            if st.session_state.get('pdf_ready', False):
-                st.download_button(
-                    label="📥 Download PDF Report",
-                    data=st.session_state.pdf_data,
-                    file_name=f"heart_disease_report_{datetime.now().strftime('%Y%m%d_%H%M%S')}.pdf",
-                    mime="application/pdf",
-                    key="pdf_download_button"
-                )
-        
-        with col3:
-            # Reset prediction button
-            if st.button("🔄 New Prediction", key="reset_button"):
-                st.session_state.prediction_made = False
-                st.session_state.last_prediction_data = None
-                st.session_state.pdf_ready = False
-                if 'pdf_data' in st.session_state:
-                    del st.session_state.pdf_data
-                st.rerun()
-        
-        st.success("✅ Prediction saved to log!")
-        
-        # Show input summary
-        with st.expander("📊 Input Summary", expanded=False):
-            st.json(user_data)
+    tdata = [['Parameter', 'Value']]
+    for k, v in patient_data.items():
+        if k in feature_names:
+            tdata.append([feature_names[k], fmt(k, v)])
 
-def batch_prediction_page(model, scaler):
-    """Batch prediction page with automatic CSV cleaning"""
-    st.markdown('<h2 class="sub-header">Batch Prediction</h2>', unsafe_allow_html=True)
-    
-    st.info("📁 Upload a CSV file with patient data for batch prediction. "
-           "The app will automatically handle column formatting!")
-    
-    # Show expected format
-    with st.expander("📋 Click to see expected CSV format"):
-        st.write("Your CSV should contain these columns (in any order):")
-        expected_cols = [
-            'age', 'sex', 'cp', 'trestbps', 'chol', 'fbs', 
-            'restecg', 'thalach', 'exang', 'oldpeak', 'slope', 'ca', 'thal'
-        ]
-        
+    tbl = Table(tdata, colWidths=[3.2*inch, 2.8*inch])
+    tbl.setStyle(TableStyle([
+        ('BACKGROUND',   (0,0), (-1,0),  colors.HexColor('#1a3a5c')),
+        ('TEXTCOLOR',    (0,0), (-1,0),  colors.white),
+        ('FONTNAME',     (0,0), (-1,0),  'Helvetica-Bold'),
+        ('FONTSIZE',     (0,0), (-1,-1), 9),
+        ('ROWBACKGROUNDS',(0,1),(-1,-1), [colors.white, colors.HexColor('#f4f8ff')]),
+        ('GRID',         (0,0), (-1,-1), 0.5, colors.HexColor('#d0dce9')),
+        ('LEFTPADDING',  (0,0), (-1,-1), 8),
+        ('RIGHTPADDING', (0,0), (-1,-1), 8),
+        ('TOPPADDING',   (0,0), (-1,-1), 5),
+        ('BOTTOMPADDING',(0,0), (-1,-1), 5),
+    ]))
+    story.append(tbl)
+
+    recs_high = [
+        "Consult a cardiologist or physician as soon as possible.",
+        "Do not ignore symptoms such as chest pain, shortness of breath, or fatigue.",
+        "Follow prescribed medications and treatment plans strictly.",
+        "Adopt a heart-healthy diet: low sodium, low saturated fat, more vegetables.",
+        "Engage in light to moderate exercise only as approved by your doctor.",
+        "Monitor blood pressure and cholesterol regularly.",
+        "Avoid smoking and limit alcohol intake.",
+    ]
+    recs_low = [
+        "Continue regular health check-ups with your doctor.",
+        "Maintain a balanced diet rich in fruits, vegetables, and whole grains.",
+        "Stay physically active — at least 150 minutes of moderate exercise per week.",
+        "Monitor blood pressure and cholesterol at routine intervals.",
+        "Avoid smoking and excessive alcohol consumption.",
+        "Manage stress through healthy activities such as exercise or mindfulness.",
+    ]
+    recs = recs_high if prediction == 1 else recs_low
+
+    story += [
+        Spacer(1, 12),
+        HRFlowable(width="100%", thickness=0.5, color=colors.HexColor('#d0dce9')),
+        Paragraph("Recommendations", S['h2']),
+    ]
+    for r in recs:
+        story.append(Paragraph(f"• {r}", S['body']))
+
+
+
+    doc.build(story)
+    buf.seek(0)
+    return buf
+
+
+# ── Pages ─────────────────────────────────────────────────────────────────────
+
+def page_single(model, scaler):
+    st.markdown("""
+    <div class="page-header">
+        <h2>🫀 Patient Risk Assessment</h2>
+        <p>Enter patient clinical parameters to assess heart disease risk.</p>
+    </div>""", unsafe_allow_html=True)
+
+
+
+    with st.form("prediction_form"):
+        st.markdown('<div class="section-title">Patient Information</div>', unsafe_allow_html=True)
+        pi1, pi2, pi3 = st.columns(3)
+        with pi1:
+            pt_name = st.text_input("Patient Name", placeholder="Full name")
+        with pi2:
+            pt_id = st.text_input("Patient ID", placeholder="e.g. 024222000XXXXX")
+        with pi3:
+            pt_phone = st.text_input("Contact Number", placeholder="e.g. 01XXXXXXXXX")
+
         col1, col2 = st.columns(2)
-        with col1:
-            for col in expected_cols[:7]:
-                st.write(f"• **{col}**")
-        with col2:
-            for col in expected_cols[7:]:
-                st.write(f"• **{col}**")
-        
-        st.write("**Note:** If your CSV contains target columns like 'condition', 'target', etc., they will be automatically removed.")
-    
-    uploaded_file = st.file_uploader("Choose a CSV file", type="csv")
-    
-    if uploaded_file is not None:
-        try:
-            # Load the data
-            df = pd.read_csv(uploaded_file)
-            
-            st.write("### 📊 Original Uploaded Data Preview")
-            st.dataframe(df.head())
-            st.write(f"**Original shape:** {df.shape[0]} rows, {df.shape[1]} columns")
-            
-            # Clean the data automatically
-            st.write("### 🧹 Data Cleaning Process")
-            df_cleaned = clean_uploaded_csv(df)
-            
-            if df_cleaned is not None:
-                st.write("### ✅ Cleaned Data Preview")
-                st.dataframe(df_cleaned.head())
-                st.write(f"**Cleaned shape:** {df_cleaned.shape[0]} rows, {df_cleaned.shape[1]} columns")
-                
-                if st.button("🔍 Run Batch Prediction", type="primary"):
-                    with st.spinner("Making predictions..."):
-                        try:
-                            # Handle missing values if any
-                            if df_cleaned.isnull().sum().sum() > 0:
-                                st.info("🔧 Handling missing values with forward fill...")
-                                df_cleaned = df_cleaned.fillna(method='ffill').fillna(method='bfill')
-                            
-                            # MODIFIED: Make predictions with custom threshold
-                            input_scaled = scaler.transform(df_cleaned)
-                            probabilities = model.predict_proba(input_scaled)
-                            
-                            # Apply custom safety threshold (tougher)
-                            predictions = (probabilities[:, 1] > SAFETY_THRESHOLD).astype(int)
-                            confidences = np.max(probabilities, axis=1)
-                            
-                            # Add results to dataframe
-                            results_df = df_cleaned.copy()
-                            results_df['prediction'] = predictions
-                            results_df['risk_level'] = ['High Risk' if p == 1 else 'Low Risk' for p in predictions]
-                            results_df['confidence'] = confidences
-                            results_df['confidence_percent'] = (confidences * 100).round(1)
-                            results_df['risk_score'] = (probabilities[:, 1] * 100).round(1)  # Add risk score
-                            results_df['threshold_used'] = SAFETY_THRESHOLD
-                            
-                            # Display threshold info
-                            st.info(f"🛡️ **Safety Threshold Used:** {SAFETY_THRESHOLD:.1%} (Conservative Mode)")
-                            st.success("🎉 Predictions completed successfully!")
-                            
-                            # Summary statistics
-                            st.write("### 📈 Prediction Summary")
-                            col1, col2, col3, col4 = st.columns(4)
-                            with col1:
-                                st.metric("Total Patients", len(results_df))
-                            with col2:
-                                high_risk_count = int(sum(predictions))
-                                st.metric("High Risk", high_risk_count, 
-                                         delta=f"{high_risk_count/len(predictions)*100:.1f}%")
-                            with col3:
-                                low_risk_count = int(len(predictions) - sum(predictions))
-                                st.metric("Low Risk", low_risk_count,
-                                         delta=f"{low_risk_count/len(predictions)*100:.1f}%")
-                            with col4:
-                                avg_confidence = confidences.mean()
-                                st.metric("Avg Confidence", f"{avg_confidence:.2%}")
-                            
-                            # Show results
-                            st.write("### 📋 Detailed Prediction Results")
-                            
-                            # Display with risk level coloring
-                            def highlight_risk(row):
-                                if row['risk_level'] == 'High Risk':
-                                    return ['background-color: #ffebee'] * len(row)
-                                else:
-                                    return ['background-color: #e8f5e8'] * len(row)
-                            
-                            display_df = results_df[['age', 'sex', 'risk_level', 'risk_score', 'confidence_percent']].copy()
-                            st.dataframe(
-                                display_df.style.apply(highlight_risk, axis=1),
-                                use_container_width=True
-                            )
-                            
-                            # Full results download
-                            st.write("### 📥 Download Results")
-                            col1, col2 = st.columns(2)
-                            
-                            with col1:
-                                # Download full results
-                                csv_full = results_df.to_csv(index=False)
-                                st.download_button(
-                                    label="📊 Download Full Results CSV",
-                                    data=csv_full,
-                                    file_name=f"batch_predictions_full_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv",
-                                    mime="text/csv"
-                                )
-                            
-                            with col2:
-                                # Download summary only
-                                summary_df = results_df[['age', 'sex', 'risk_level', 'risk_score', 'confidence_percent']].copy()
-                                csv_summary = summary_df.to_csv(index=False)
-                                st.download_button(
-                                    label="📋 Download Summary CSV",
-                                    data=csv_summary,
-                                    file_name=f"batch_predictions_summary_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv",
-                                    mime="text/csv"
-                                )
-                            
-                            # Risk distribution chart
-                            st.write("### 📊 Risk Distribution")
-                            risk_counts = results_df['risk_level'].value_counts()
-                            
-                            fig, ax = plt.subplots(figsize=(8, 6))
-                            risk_counts.plot(kind='pie', ax=ax, autopct='%1.1f%%', 
-                                           colors=['lightcoral', 'lightgreen'])
-                            ax.set_ylabel('')
-                            ax.set_title(f'Risk Level Distribution (Threshold: {SAFETY_THRESHOLD:.1%})')
-                            st.pyplot(fig)
-                            
-                            # Risk score distribution
-                            st.write("### 📈 Risk Score Distribution")
-                            fig, ax = plt.subplots(figsize=(10, 6))
-                            ax.hist(probabilities[:, 1], bins=30, alpha=0.7, color='skyblue', edgecolor='black')
-                            ax.axvline(x=SAFETY_THRESHOLD, color='red', linestyle='--', linewidth=2, 
-                                      label=f'Safety Threshold ({SAFETY_THRESHOLD:.1%})')
-                            ax.set_xlabel('Risk Score')
-                            ax.set_ylabel('Frequency')
-                            ax.set_title('Distribution of Risk Scores')
-                            ax.legend()
-                            st.pyplot(fig)
-                            
-                        except Exception as e:
-                            st.error(f"❌ Error during batch prediction: {str(e)}")
-                            st.info("Please check your data format and try again.")
-            
-        except Exception as e:
-            st.error(f"❌ Error reading file: {str(e)}")
-            st.info("Please make sure your file is a valid CSV format.")
 
-def data_visualization_page():
-    """Data visualization page"""
-    st.markdown('<h2 class="sub-header">Data Visualization</h2>', unsafe_allow_html=True)
-    
-    # Load the dataset if available
+        with col1:
+            st.markdown('<div class="section-title">Demographics</div>', unsafe_allow_html=True)
+            age = st.number_input("Age (years)", 18, 100, 50)
+            sex = st.selectbox("Sex", [1, 0], format_func=lambda x: "Male" if x == 1 else "Female")
+            
+            st.markdown('<div class="section-title">Cardiac Symptoms</div>', unsafe_allow_html=True)
+            cp = st.selectbox("Chest Pain Type", [0,1,2,3],
+                format_func=lambda x: ["Typical Angina","Atypical Angina","Non-anginal Pain","Asymptomatic"][x])
+            thalach = st.number_input("Max Heart Rate Achieved (bpm)", 60, 220, 150)
+            exang = st.selectbox("Exercise-Induced Angina", [0,1], format_func=lambda x: "No" if x==0 else "Yes")
+            
+            st.markdown('<div class="section-title">Blood Pressure &amp; Sugar</div>', unsafe_allow_html=True)
+            trestbps = st.number_input("Resting Blood Pressure (mmHg)", 80, 220, 120)
+            fbs = st.selectbox("Fasting Blood Sugar > 120 mg/dL", [0,1], format_func=lambda x: "No" if x==0 else "Yes")
+            
+        with col2:
+            st.markdown('<div class="section-title">Cholesterol &amp; ECG</div>', unsafe_allow_html=True)
+            chol = st.number_input("Serum Cholesterol (mg/dL)", 100, 600, 240)
+            restecg = st.selectbox("Resting ECG Result", [0,1,2],
+                format_func=lambda x: ["Normal","ST-T Wave Abnormality","LV Hypertrophy"][x])
+            
+            st.markdown('<div class="section-title">Exercise Stress Test</div>', unsafe_allow_html=True)
+            oldpeak = st.number_input("ST Depression (Exercise vs Rest)", 0.0, 6.0, 1.0, step=0.1)
+            slope = st.selectbox("Peak Exercise ST Slope", [0,1,2],
+                format_func=lambda x: ["Upsloping","Flat","Downsloping"][x])
+            
+            st.markdown('<div class="section-title">Advanced Investigations</div>', unsafe_allow_html=True)
+            ca = st.selectbox("Major Vessels (0–4, by fluoroscopy)", [0,1,2,3,4])
+            thal = st.selectbox("Thalassemia", [0,1,2,3],
+                format_func=lambda x: ["Normal","Fixed Defect","Reversible Defect","Unknown"][x])
+            
+        submitted = st.form_submit_button("Assess Risk", type="primary", use_container_width=True)
+
+    if submitted:
+        patient = dict(age=age, sex=sex, cp=cp, trestbps=trestbps, chol=chol,
+                       fbs=fbs, restecg=restecg, thalach=thalach, exang=exang,
+                       oldpeak=oldpeak, slope=slope, ca=ca, thal=thal)
+        pt_info = dict(name=pt_name or "—", id=pt_id or "—", phone=pt_phone or "—")
+        pred, score = predict(model, scaler, patient)
+        st.session_state['last_result'] = dict(patient=patient, pred=pred, score=score)
+        st.session_state['pt_info'] = pt_info
+        st.session_state.pop('pdf', None)
+
+    # Results persist across reruns
+    if st.session_state.get('last_result'):
+        r     = st.session_state['last_result']
+        pred  = r['pred']
+        score = r['score']
+        label, color = risk_label(score)
+
+        if pred == 1:
+            st.markdown(f"""
+            <div class="result-card result-high">
+                <div>
+                    <p class="result-title">⚠ High Risk of Heart Disease</p>
+                    <p class="result-sub">Risk level: <strong>{label}</strong> &nbsp;·&nbsp;
+                    Recommend immediate clinical evaluation.</p>
+                </div>
+            </div>""", unsafe_allow_html=True)
+        else:
+            st.markdown(f"""
+            <div class="result-card result-low">
+                <div>
+                    <p class="result-title">✓ Low Risk of Heart Disease</p>
+                    <p class="result-sub">Risk level: <strong>{label}</strong> &nbsp;·&nbsp;
+                    Continue routine health monitoring.</p>
+                </div>
+            </div>""", unsafe_allow_html=True)
+
+        pi = st.session_state.get('pt_info', {})
+        if any(v != "—" for v in pi.values()):
+            st.caption(f"🧑 **{pi.get('name','—')}**  |  ID: {pi.get('id','—')}  |  📱 {pi.get('phone','—')}")
+
+        fig, ax = plt.subplots(figsize=(6, 0.6))
+        fig.patch.set_alpha(0); ax.set_facecolor('none')
+        for i, (w, c) in enumerate(zip([0.3,0.2,0.2,0.3], ['#27ae60','#f1c40f','#e67e22','#c0392b'])):
+            ax.barh(0, w, left=sum([0.3,0.2,0.2,0.3][:i]), color=c, height=0.4)
+        ax.axvline(score, color='#1a1a1a', linewidth=2.5, ymin=0.1, ymax=0.9)
+        ax.set_xlim(0,1); ax.axis('off')
+        ax.set_title(f"Risk Score: {score:.0%}", fontsize=9, color='#444', pad=4)
+        st.pyplot(fig, use_container_width=False); plt.close()
+
+        with st.expander("📋 Clinical Recommendations", expanded=True):
+            recs = ([
+                "Refer to cardiologist immediately.",
+                "ECG, echocardiogram, and stress test advised.",
+                "Review and optimise medications (antihypertensives, statins).",
+                "Strict dietary modification: low sodium, low saturated fat.",
+                "Smoking cessation and alcohol reduction mandatory.",
+            ] if pred == 1 else [
+                "Schedule routine follow-up in 6–12 months.",
+                "Maintain healthy diet and regular physical activity.",
+                "Annual lipid panel and blood pressure monitoring.",
+                "Patient advised to report any new cardiac symptoms promptly.",
+            ])
+            for rec in recs:
+                st.write(f"• {rec}")
+
+        st.markdown("---")
+        col_a, col_b = st.columns([1, 3])
+        with col_a:
+            if st.button("Generate PDF Report"):
+                with st.spinner("Generating…"):
+                    buf = generate_pdf(r['patient'], r['pred'], r['score'],
+                                       st.session_state.get('pt_info'))
+                    if buf:
+                        st.session_state['pdf'] = buf.getvalue()
+        if st.session_state.get('pdf'):
+            with col_b:
+                st.download_button(
+                    "⬇ Download Report (PDF)",
+                    data=st.session_state['pdf'],
+                    file_name=f"DIU_HeartRisk_{datetime.now().strftime('%Y%m%d_%H%M%S')}.pdf",
+                    mime="application/pdf"
+                )
+
+def page_batch(model, scaler):
+    st.markdown("""
+    <div class="page-header">
+        <h2>📂 Batch Patient Assessment</h2>
+        <p>Upload a CSV file to assess risk for multiple patients at once.</p>
+    </div>""", unsafe_allow_html=True)
+
+    with st.expander("Required CSV columns"):
+        st.code("age, sex, cp, trestbps, chol, fbs, restecg, thalach, exang, oldpeak, slope, ca, thal")
+        st.caption("Target/label columns are removed automatically if present.")
+
+    uploaded = st.file_uploader("Upload CSV", type="csv", label_visibility="collapsed")
+    if not uploaded:
+        return
+
+    df_raw = pd.read_csv(uploaded)
+    st.write(f"**{len(df_raw)} records uploaded**")
+    st.dataframe(df_raw.head(5), use_container_width=True)
+
+    df = clean_batch_csv(df_raw)
+    if df is None:
+        return
+
+    if df.isnull().sum().sum() > 0:
+        df = df.ffill().bfill()
+
+    if st.button("Run Assessment", type="primary"):
+        with st.spinner("Analysing…"):
+            scaled = scaler.transform(df)
+            probs  = model.predict_proba(scaled)
+            scores = probs[:, 1]
+            preds  = (scores > RISK_THRESHOLD).astype(int)
+
+        results = df.copy()
+        results.insert(0, 'patient_id', range(1, len(results)+1))
+        results['risk_score']  = (scores * 100).round(1)
+        results['risk_level']  = [risk_label(s)[0] for s in scores]
+        results['assessment']  = ['High Risk' if p==1 else 'Low Risk' for p in preds]
+
+        st.markdown("---")
+        c1, c2, c3 = st.columns(3)
+        c1.metric("Total Patients", len(results))
+        c2.metric("High Risk",  int(preds.sum()),
+                  f"{preds.mean():.0%} of total")
+        c3.metric("Low Risk",   int((~preds.astype(bool)).sum()),
+                  f"{1-preds.mean():.0%} of total")
+
+        # Colour rows by assessment
+        def row_color(row):
+            return ['background-color: #fff0f0' if row['assessment']=='High Risk'
+                    else 'background-color: #f0faf4'] * len(row)
+
+        display = results[['patient_id','age','sex','assessment','risk_score','risk_level']]
+        st.dataframe(display.style.apply(row_color, axis=1), use_container_width=True)
+
+        # Charts
+        col_a, col_b = st.columns(2)
+        with col_a:
+            fig, ax = plt.subplots(figsize=(4,4))
+            counts = pd.Series(preds).map({0:'Low Risk',1:'High Risk'}).value_counts()
+            ax.pie(counts, labels=counts.index, autopct='%1.0f%%',
+                   colors=['#b8e8c8','#f5c6c6'], startangle=90,
+                   wedgeprops={'edgecolor':'white','linewidth':2})
+            ax.set_title("Risk Distribution", fontsize=11, color='#1a3a5c', pad=12)
+            st.pyplot(fig); plt.close()
+        with col_b:
+            fig, ax = plt.subplots(figsize=(5,3.5))
+            ax.hist(scores, bins=20, color='#1a3a5c', alpha=0.75, edgecolor='white')
+            ax.axvline(RISK_THRESHOLD, color='#c0392b', linestyle='--', linewidth=1.5, label='Threshold')
+            ax.set_xlabel('Risk Score', fontsize=9)
+            ax.set_ylabel('Patients', fontsize=9)
+            ax.set_title('Risk Score Distribution', fontsize=11, color='#1a3a5c')
+            ax.legend(fontsize=8)
+            ax.spines[['top','right']].set_visible(False)
+            st.pyplot(fig); plt.close()
+
+        # Download
+        st.markdown("---")
+        csv = results.to_csv(index=False)
+        st.download_button("⬇ Download Results CSV", csv,
+                           f"DIU_BatchResults_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv",
+                           "text/csv")
+
+
+def page_insights():
+    st.markdown("""
+    <div class="page-header">
+        <h2>📊 Dataset Insights</h2>
+        <p>Statistical overview of the training dataset.</p>
+    </div>""", unsafe_allow_html=True)
+
     try:
         df = pd.read_csv('data/heart_disease.csv')
-        
-        col1, col2 = st.columns(2)
-        
-        with col1:
-            st.subheader("Dataset Overview")
-            st.write(f"**Total Records:** {len(df)}")
-            st.write(f"**Features:** {len(df.columns) - 1}")
-            st.write(f"**Target Distribution:**")
-            target_counts = df['target'].value_counts()
-            st.write(f"- No Disease: {target_counts[0]} ({target_counts[0]/len(df)*100:.1f}%)")
-            st.write(f"- Disease: {target_counts[1]} ({target_counts[1]/len(df)*100:.1f}%)")
-        
-        with col2:
-            st.subheader("Heart Disease Distribution")
-            fig, ax = plt.subplots(figsize=(8, 6))
-            target_counts.plot(kind='pie', ax=ax, autopct='%1.1f%%', colors=['lightgreen', 'lightcoral'])
-            ax.set_ylabel('')
-            ax.set_title('Heart Disease Distribution')
-            plt.legend(['No Disease', 'Heart Disease'])
-            st.pyplot(fig)
-        
-        # Age distribution
-        st.subheader("Age Distribution by Heart Disease Status")
-        fig, ax = plt.subplots(figsize=(12, 6))
-        
-        # Create separate histograms for each class
-        no_disease = df[df['target'] == 0]['age']
-        disease = df[df['target'] == 1]['age']
-        
-        ax.hist(no_disease, alpha=0.7, label='No Disease', bins=20, color='lightgreen')
-        ax.hist(disease, alpha=0.7, label='Heart Disease', bins=20, color='lightcoral')
-        ax.set_xlabel('Age')
-        ax.set_ylabel('Frequency')
-        ax.set_title('Age Distribution by Heart Disease Status')
-        ax.legend()
-        st.pyplot(fig)
-        
-        # Gender analysis
-        st.subheader("Heart Disease by Gender")
-        gender_disease = pd.crosstab(df['sex'], df['target'])
-        gender_disease.index = ['Female', 'Male']
-        gender_disease.columns = ['No Disease', 'Heart Disease']
-        
-        fig, ax = plt.subplots(figsize=(10, 6))
-        gender_disease.plot(kind='bar', ax=ax, color=['lightgreen', 'lightcoral'])
-        ax.set_title('Heart Disease Distribution by Gender')
-        ax.set_xlabel('Gender')
-        ax.set_ylabel('Count')
-        ax.legend()
-        plt.xticks(rotation=0)
-        st.pyplot(fig)
-        
-        # Correlation heatmap
-        st.subheader("Feature Correlation Heatmap")
-        fig, ax = plt.subplots(figsize=(12, 10))
-        correlation_matrix = df.corr()
-        sns.heatmap(correlation_matrix, annot=True, cmap='coolwarm', center=0, ax=ax, fmt='.2f')
-        ax.set_title('Feature Correlation Matrix')
-        st.pyplot(fig)
-        
-        # Chest pain analysis
-        st.subheader("Chest Pain Type Analysis")
-        cp_labels = ['Typical Angina', 'Atypical Angina', 'Non-anginal Pain', 'Asymptomatic']
-        cp_disease = pd.crosstab(df['cp'], df['target'])
-        cp_disease.index = cp_labels
-        cp_disease.columns = ['No Disease', 'Heart Disease']
-        
-        fig, ax = plt.subplots(figsize=(12, 6))
-        cp_disease.plot(kind='bar', ax=ax, color=['lightgreen', 'lightcoral'])
-        ax.set_title('Heart Disease Distribution by Chest Pain Type')
-        ax.set_xlabel('Chest Pain Type')
-        ax.set_ylabel('Count')
-        ax.legend()
-        plt.xticks(rotation=45)
-        st.pyplot(fig)
-        
     except FileNotFoundError:
-        st.error("Dataset not found. Please run model_training.py first to generate the dataset.")
+        st.error("Dataset not found at `data/heart_disease.csv`.")
+        return
 
-def prediction_history_page():
-    """Prediction history page with fixed clear functionality"""
-    st.markdown('<h2 class="sub-header">📊 Prediction History</h2>', unsafe_allow_html=True)
-    
-    # Load prediction history
-    log_file = 'logs/prediction_log.csv'
-    
-    if os.path.exists(log_file):
-        df = pd.read_csv(log_file)
-        
-        if not df.empty:
-            # Transform categorical values for better display
-            df_display = df.copy()
-            
-            # Transform sex column
-            if 'sex' in df_display.columns:
-                df_display['sex'] = df_display['sex'].map({0: 'Female', 1: 'Male'})
-            
-            # Transform target/prediction column (if it exists)
-            if 'target' in df_display.columns:
-                df_display['target'] = df_display['target'].map({0: 'No Heart Disease', 1: 'Heart Disease'})
-            if 'prediction' in df_display.columns:
-                df_display['prediction'] = df_display['prediction'].map({0: 'Low Risk', 1: 'High Risk'})
-            
-            # Transform other categorical columns if they exist
-            if 'cp' in df_display.columns:
-                chest_pain_map = {0: 'Typical Angina', 1: 'Atypical Angina', 2: 'Non-anginal Pain', 3: 'Asymptomatic'}
-                df_display['cp'] = df_display['cp'].map(chest_pain_map)
-            
-            if 'fbs' in df_display.columns:
-                df_display['fbs'] = df_display['fbs'].map({0: 'No', 1: 'Yes'})
-            
-            if 'exang' in df_display.columns:
-                df_display['exang'] = df_display['exang'].map({0: 'No', 1: 'Yes'})
-            
-            if 'restecg' in df_display.columns:
-                restecg_map = {0: 'Normal', 1: 'ST-T Abnormality', 2: 'LV Hypertrophy'}
-                df_display['restecg'] = df_display['restecg'].map(restecg_map)
-            
-            if 'slope' in df_display.columns:
-                slope_map = {0: 'Upsloping', 1: 'Flat', 2: 'Downsloping'}
-                df_display['slope'] = df_display['slope'].map(slope_map)
-            
-            if 'thal' in df_display.columns:
-                thal_map = {0: 'Normal', 1: 'Fixed Defect', 2: 'Reversible Defect', 3: 'Unknown'}
-                df_display['thal'] = df_display['thal'].map(thal_map)
-            
-            # Show summary first
-            st.write("### 📈 Summary Statistics")
-            col1, col2, col3, col4 = st.columns(4)
-            
-            with col1:
-                st.metric("Total Predictions", len(df_display))
-            
-            with col2:
-                if 'prediction' in df_display.columns:
-                    heart_disease_count = len(df_display[df_display['prediction'] == 'High Risk'])
-                    st.metric("High Risk Predictions", heart_disease_count)
-                elif 'target' in df_display.columns:
-                    heart_disease_count = len(df_display[df_display['target'] == 'Heart Disease'])
-                    st.metric("Heart Disease Cases", heart_disease_count)
-            
-            with col3:
-                if 'prediction' in df_display.columns:
-                    no_disease_count = len(df_display[df_display['prediction'] == 'Low Risk'])
-                    st.metric("Low Risk Predictions", no_disease_count)
-                elif 'target' in df_display.columns:
-                    no_disease_count = len(df_display[df_display['target'] == 'No Heart Disease'])
-                    st.metric("No Heart Disease Cases", no_disease_count)
-            
-            with col4:
-                if 'threshold_used' in df_display.columns:
-                    threshold_used = df_display['threshold_used'].iloc[0] if not df_display['threshold_used'].empty else SAFETY_THRESHOLD
-                    st.metric("Safety Threshold", f"{threshold_used:.1%}")
-                else:
-                    st.metric("Safety Threshold", f"{SAFETY_THRESHOLD:.1%}")
-            
-            # Display the dataframe with proper column configuration
-            st.write("### 📋 Prediction Records")
-            
-            # Select most relevant columns for display
-            display_columns = ['timestamp', 'age', 'sex', 'prediction', 'risk_score', 'probability', 'threshold_used']
-            available_columns = [col for col in display_columns if col in df_display.columns]
-            
-            if available_columns:
-                st.dataframe(
-                    df_display[available_columns],
-                    column_config={
-                        'timestamp': st.column_config.DatetimeColumn('Timestamp'),
-                        'age': st.column_config.NumberColumn('Age'),
-                        'sex': st.column_config.TextColumn('Gender'),
-                        'prediction': st.column_config.TextColumn('Prediction'),
-                        'risk_score': st.column_config.NumberColumn('Risk Score'),
-                        'probability': st.column_config.NumberColumn('Confidence'),
-                        'threshold_used': st.column_config.NumberColumn('Threshold'),
-                    },
-                    use_container_width=True
-                )
-            else:
-                st.dataframe(df_display, use_container_width=True)
-            
-            # Action buttons
-            st.write("### 🔧 Actions")
-            col1, col2, col3 = st.columns(3)
-            
-            with col1:
-                # Download button
-                csv = df_display.to_csv(index=False)
-                st.download_button(
-                    label="📥 Download History",
-                    data=csv,
-                    file_name=f"prediction_history_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv",
-                    mime="text/csv"
-                )
-            
-            with col2:
-                # Clear history button with confirmation
-                if st.button("🗑️ Clear History", type="secondary"):
-                    st.session_state.show_clear_confirm = True
-            
-            with col3:
-                # Show full details toggle
-                if st.button("📊 Show Full Details"):
-                    with st.expander("Full Prediction History", expanded=True):
-                        st.dataframe(df_display, use_container_width=True)
-            
-            # Clear confirmation dialog
-            if st.session_state.get('show_clear_confirm', False):
-                st.warning("⚠️ Are you sure you want to clear all prediction history? This action cannot be undone.")
-                
-                col1, col2 = st.columns(2)
-                with col1:
-                    if st.button("✅ Yes, Clear History", type="primary"):
-                        try:
-                            if os.path.exists(log_file):
-                                os.remove(log_file)
-                                st.success("🗑️ Prediction history cleared successfully!")
-                                st.session_state.show_clear_confirm = False
-                                st.rerun()
-                            else:
-                                st.error("History file not found.")
-                        except Exception as e:
-                            st.error(f"Error clearing history: {str(e)}")
-                
-                with col2:
-                    if st.button("❌ Cancel"):
-                        st.session_state.show_clear_confirm = False
-                        st.rerun()
-            
-            # Prediction trends visualization
-            if 'timestamp' in df_display.columns and len(df_display) > 1:
-                st.write("### 📈 Prediction Trends")
-                
-                # Convert timestamp to datetime
-                df_display['timestamp'] = pd.to_datetime(df_display['timestamp'])
-                
-                # Daily prediction counts
-                daily_predictions = df_display.groupby([df_display['timestamp'].dt.date, 'prediction']).size().unstack(fill_value=0)
-                
-                if not daily_predictions.empty:
-                    fig, ax = plt.subplots(figsize=(12, 6))
-                    daily_predictions.plot(kind='bar', ax=ax, color=['lightgreen', 'lightcoral'])
-                    ax.set_title('Daily Prediction Trends')
-                    ax.set_xlabel('Date')
-                    ax.set_ylabel('Number of Predictions')
-                    ax.legend(title='Risk Level')
-                    plt.xticks(rotation=45)
-                    st.pyplot(fig)
-        
-        else:
-            st.info("📝 No prediction history available yet.")
-            st.write("Make some predictions first to see the history here!")
-    
-    else:
-        st.info("📁 No prediction history file found.")
-        st.write("Make some predictions first to create the history log!")
-    
-    # Instructions
-    with st.expander("ℹ️ About Prediction History"):
-        st.write("""
-        **What's stored:**
-        - All individual predictions with timestamps
-        - Patient parameters used for each prediction
-        - Risk scores and confidence levels
-        - Safety threshold used for each prediction
-        
-        **Features:**
-        - Download complete history as CSV
-        - View prediction trends over time
-        - Clear history with confirmation
-        - Detailed prediction analytics
-        
-        **Privacy Note:** 
-        All data is stored locally on your system and not shared externally.
-        """)
+    # Summary row
+    c1, c2, c3, c4 = st.columns(4)
+    tc = df['target'].value_counts()
+    c1.metric("Total Records",   len(df))
+    c2.metric("Features",        len(df.columns)-1)
+    c3.metric("With Disease",    int(tc.get(1,0)), f"{tc.get(1,0)/len(df):.0%}")
+    c4.metric("Without Disease", int(tc.get(0,0)), f"{tc.get(0,0)/len(df):.0%}")
+
+    st.markdown("---")
+    palette = {0: '#4a90d9', 1: '#e05252'}
+    p_colors = [palette[0], palette[1]]
+
+    row1a, row1b = st.columns(2)
+
+    with row1a:
+        fig, ax = plt.subplots(figsize=(4.5, 4))
+        tc.plot(kind='bar', ax=ax, color=p_colors, edgecolor='white', width=0.5)
+        ax.set_xticklabels(['No Disease','Heart Disease'], rotation=0, fontsize=9)
+        ax.set_ylabel('Patients', fontsize=9)
+        ax.set_title('Disease Distribution', fontsize=11, color='#1a3a5c', pad=10)
+        ax.spines[['top','right']].set_visible(False)
+        st.pyplot(fig); plt.close()
+
+    with row1b:
+        fig, ax = plt.subplots(figsize=(4.5, 4))
+        for label, grp in df.groupby('target'):
+            ax.hist(grp['age'], bins=18, alpha=0.65, color=palette[label],
+                    label='Heart Disease' if label==1 else 'No Disease', edgecolor='white')
+        ax.set_xlabel('Age', fontsize=9)
+        ax.set_ylabel('Count', fontsize=9)
+        ax.set_title('Age Distribution by Status', fontsize=11, color='#1a3a5c', pad=10)
+        ax.legend(fontsize=8)
+        ax.spines[['top','right']].set_visible(False)
+        st.pyplot(fig); plt.close()
+
+    row2a, row2b = st.columns(2)
+
+    with row2a:
+        fig, ax = plt.subplots(figsize=(4.5, 4))
+        gd = pd.crosstab(df['sex'], df['target'])
+        gd.index = ['Female','Male']
+        gd.columns = ['No Disease','Heart Disease']
+        gd.plot(kind='bar', ax=ax, color=p_colors, edgecolor='white', width=0.55)
+        ax.set_xticklabels(gd.index, rotation=0, fontsize=9)
+        ax.set_ylabel('Count', fontsize=9)
+        ax.set_title('Disease by Gender', fontsize=11, color='#1a3a5c', pad=10)
+        ax.legend(fontsize=8)
+        ax.spines[['top','right']].set_visible(False)
+        st.pyplot(fig); plt.close()
+
+    with row2b:
+        fig, ax = plt.subplots(figsize=(4.5, 4))
+        cp_map = {0:'Typical Angina', 1:'Atypical\nAngina', 2:'Non-anginal\nPain', 3:'Asymptomatic'}
+        cd = pd.crosstab(df['cp'], df['target'])
+        cd.index = [cp_map[i] for i in cd.index]
+        cd.columns = ['No Disease','Heart Disease']
+        cd.plot(kind='bar', ax=ax, color=p_colors, edgecolor='white', width=0.55)
+        ax.set_xticklabels(cd.index, rotation=20, ha='right', fontsize=8)
+        ax.set_ylabel('Count', fontsize=9)
+        ax.set_title('Disease by Chest Pain Type', fontsize=11, color='#1a3a5c', pad=10)
+        ax.legend(fontsize=8)
+        ax.spines[['top','right']].set_visible(False)
+        st.pyplot(fig); plt.close()
+
+    # Correlation heatmap
+    st.markdown("---")
+    fig, ax = plt.subplots(figsize=(11, 7))
+    corr = df.corr(numeric_only=True)
+    mask = np.triu(np.ones_like(corr, dtype=bool))
+    sns.heatmap(corr, mask=mask, annot=True, fmt='.2f', ax=ax,
+                cmap='coolwarm', center=0, linewidths=0.4,
+                annot_kws={'size': 7})
+    ax.set_title('Feature Correlation Matrix', fontsize=12, color='#1a3a5c', pad=12)
+    st.pyplot(fig); plt.close()
+
+
+# ── Main ──────────────────────────────────────────────────────────────────────
+
+def main():
+    os.makedirs('logs', exist_ok=True)
+
+    # Sidebar
+    st.sidebar.markdown("""
+    <div class="sidebar-logo">
+        <div style="font-size:2rem">🫀</div>
+        <div style="font-size:0.95rem;font-weight:700;color:#1a3a5c;margin:4px 0 2px">
+            Heart Disease<br>Prediction System
+        </div>
+        <div class="uni">Daffodil International University</div>
+        <div class="dept">Dept. of CSE</div>
+    </div>
+    """, unsafe_allow_html=True)
+    st.sidebar.markdown("---")
+
+    page = st.sidebar.radio("", ["Patient Assessment", "Batch Assessment", "Dataset Insights"],
+                            label_visibility="collapsed")
+
+    model, scaler = load_model()
+    if model is None:
+        st.error("Model not found. Run `python model_training.py` first.")
+        return
+
+    if page == "Patient Assessment":
+        page_single(model, scaler)
+    elif page == "Batch Assessment":
+        page_batch(model, scaler)
+    elif page == "Dataset Insights":
+        page_insights()
+
 
 if __name__ == "__main__":
     main()
